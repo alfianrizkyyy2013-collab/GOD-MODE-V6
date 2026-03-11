@@ -1,0 +1,401 @@
+-- ================================================
+-- GodMode GUI v6 - BY ALFIAN
+-- KHUSUS: Kebal tsunami, laser, semua kill
+-- Metode: Block Touched kill + HP lock + FF + Respawn block
+-- ================================================
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local godModeActive = false
+local connections = {}
+
+local function clearConnections()
+    for _, c in ipairs(connections) do
+        pcall(function() c:Disconnect() end)
+    end
+    connections = {}
+end
+
+-- ================================================
+-- FUNGSI UTAMA
+-- ================================================
+local function applyGodMode(char)
+    if not char or not godModeActive then return end
+    clearConnections()
+
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+
+    -- 1. HP tak terhingga
+    hum.MaxHealth = math.huge
+    hum.Health = math.huge
+
+    -- 2. ForceField invisible
+    for _, v in ipairs(char:GetChildren()) do
+        if v:IsA("ForceField") then v:Destroy() end
+    end
+    local ff = Instance.new("ForceField")
+    ff.Visible = false
+    ff.Parent = char
+
+    -- 3. Block semua BasePart Touched di karakter
+    -- Ini yang bikin kebal tsunami/air/kill brick
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            local c = part.Touched:Connect(function(hit)
+                if not godModeActive then return end
+                -- Cek apakah part yang menyentuh adalah kill/damage part
+                local hitParent = hit.Parent
+                -- Block kill dari water/tsunami/lava/kill brick
+                if hit:FindFirstChild("Humanoid") then return end -- abaikan player lain
+                -- Pulihkan HP jika terkena sesuatu
+                if hum and hum.Parent then
+                    hum.MaxHealth = math.huge
+                    hum.Health = math.huge
+                end
+            end)
+            table.insert(connections, c)
+        end
+    end
+
+    -- 4. HealthChanged - langsung pulihkan
+    local hc = hum.HealthChanged:Connect(function(hp)
+        if not godModeActive then return end
+        if hp ~= math.huge then
+            task.defer(function()
+                if hum and hum.Parent and godModeActive then
+                    hum.MaxHealth = math.huge
+                    hum.Health = math.huge
+                end
+            end)
+        end
+    end)
+    table.insert(connections, hc)
+
+    -- 5. Died - block kematian
+    local dc = hum.Died:Connect(function()
+        if not godModeActive then return end
+        task.defer(function()
+            if hum and hum.Parent then
+                hum.MaxHealth = math.huge
+                hum.Health = math.huge
+            end
+        end)
+    end)
+    table.insert(connections, dc)
+
+    -- 6. Block FF dihapus
+    local rc = char.DescendantRemoving:Connect(function(removed)
+        if not godModeActive then return end
+        if removed:IsA("ForceField") then
+            task.defer(function()
+                if char and char.Parent and godModeActive then
+                    if not char:FindFirstChildOfClass("ForceField") then
+                        local newFF = Instance.new("ForceField")
+                        newFF.Visible = false
+                        newFF.Parent = char
+                    end
+                end
+            end)
+        end
+    end)
+    table.insert(connections, rc)
+
+    -- 7. Watch part baru yang masuk karakter (untuk Touched block)
+    local ac = char.DescendantAdded:Connect(function(newPart)
+        if not godModeActive then return end
+        if newPart:IsA("BasePart") then
+            local c2 = newPart.Touched:Connect(function()
+                if not godModeActive then return end
+                if hum and hum.Parent then
+                    hum.MaxHealth = math.huge
+                    hum.Health = math.huge
+                end
+            end)
+            table.insert(connections, c2)
+        end
+    end)
+    table.insert(connections, ac)
+end
+
+local function disableGodMode()
+    godModeActive = false
+    clearConnections()
+    local char = player.Character
+    if not char then return end
+    for _, v in ipairs(char:GetChildren()) do
+        if v:IsA("ForceField") then v:Destroy() end
+    end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.MaxHealth = 100
+        hum.Health = 100
+    end
+end
+
+-- ================================================
+-- GUI
+-- ================================================
+local gui = Instance.new("ScreenGui")
+gui.Name = "GodModeGUI_v6"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.IgnoreGuiInset = true
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- ALFIAN BUTTON (draggable)
+local alfianBtn = Instance.new("TextButton")
+alfianBtn.Name = "AlfianBtn"
+alfianBtn.Size = UDim2.new(0, 90, 0, 34)
+alfianBtn.Position = UDim2.new(0, 20, 0, 20)
+alfianBtn.BackgroundColor3 = Color3.fromRGB(0, 130, 220)
+alfianBtn.BorderSizePixel = 0
+alfianBtn.Text = "ALFIAN"
+alfianBtn.TextColor3 = Color3.new(1,1,1)
+alfianBtn.TextSize = 14
+alfianBtn.Font = Enum.Font.GothamBold
+alfianBtn.Visible = false
+alfianBtn.ZIndex = 20
+alfianBtn.Active = true
+alfianBtn.Parent = gui
+Instance.new("UICorner", alfianBtn).CornerRadius = UDim.new(0, 8)
+Instance.new("UIStroke", alfianBtn).Color = Color3.fromRGB(0, 200, 255)
+
+local aDrag, aDragStart, aStartPos, aMoved = false, nil, nil, 0
+alfianBtn.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        aDrag = true; aMoved = 0; aDragStart = i.Position; aStartPos = alfianBtn.Position
+    end
+end)
+alfianBtn.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        aDrag = false
+    end
+end)
+UserInputService.InputChanged:Connect(function(i)
+    if aDrag and aDragStart then
+        if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
+            local d = i.Position - aDragStart
+            aMoved = d.Magnitude
+            alfianBtn.Position = UDim2.new(aStartPos.X.Scale, aStartPos.X.Offset + d.X, aStartPos.Y.Scale, aStartPos.Y.Offset + d.Y)
+        end
+    end
+end)
+alfianBtn.MouseButton1Click:Connect(function()
+    if aMoved < 10 then
+        alfianBtn.Visible = false
+        gui.MainFrame.Visible = true
+    end
+end)
+
+-- MAIN FRAME
+local frame = Instance.new("Frame")
+frame.Name = "MainFrame"
+frame.Size = UDim2.new(0, 280, 0, 240)
+frame.Position = UDim2.new(0.5, -140, 0.4, -120)
+frame.BackgroundColor3 = Color3.fromRGB(12, 12, 22)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
+local mainStroke = Instance.new("UIStroke", frame)
+mainStroke.Color = Color3.fromRGB(0, 200, 255)
+mainStroke.Thickness = 2
+
+-- Header
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 45)
+header.BackgroundColor3 = Color3.fromRGB(0, 120, 210)
+header.BorderSizePixel = 0
+header.Parent = frame
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 12)
+
+local titleLbl = Instance.new("TextLabel")
+titleLbl.Size = UDim2.new(1, -55, 1, 0)
+titleLbl.Position = UDim2.new(0, 15, 0, 0)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text = "🛡️ ALFIAN - God Mode v6"
+titleLbl.TextColor3 = Color3.new(1,1,1)
+titleLbl.TextSize = 14
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Parent = header
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 30, 0, 30)
+closeBtn.Position = UDim2.new(1, -38, 0.5, -15)
+closeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+closeBtn.BorderSizePixel = 0
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.new(1,1,1)
+closeBtn.TextSize = 14
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.ZIndex = 10
+closeBtn.Parent = header
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+closeBtn.MouseButton1Click:Connect(function()
+    frame.Visible = false
+    alfianBtn.Visible = true
+end)
+
+-- Status
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -20, 0, 28)
+statusLbl.Position = UDim2.new(0, 10, 0, 53)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "Status: OFF"
+statusLbl.TextColor3 = Color3.fromRGB(255, 80, 80)
+statusLbl.TextSize = 15
+statusLbl.Font = Enum.Font.GothamBold
+statusLbl.TextXAlignment = Enum.TextXAlignment.Center
+statusLbl.Parent = frame
+
+-- Info metode
+local methodLbl = Instance.new("TextLabel")
+methodLbl.Size = UDim2.new(1, -20, 0, 18)
+methodLbl.Position = UDim2.new(0, 10, 0, 82)
+methodLbl.BackgroundTransparency = 1
+methodLbl.Text = "Kebal tsunami • laser • semua kill"
+methodLbl.TextColor3 = Color3.fromRGB(100, 100, 140)
+methodLbl.TextSize = 11
+methodLbl.Font = Enum.Font.Gotham
+methodLbl.TextXAlignment = Enum.TextXAlignment.Center
+methodLbl.Parent = frame
+
+-- Indikator
+local indicator = Instance.new("Frame")
+indicator.Size = UDim2.new(0, 14, 0, 14)
+indicator.Position = UDim2.new(0.5, -7, 0, 106)
+indicator.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+indicator.BorderSizePixel = 0
+indicator.Parent = frame
+Instance.new("UICorner", indicator).CornerRadius = UDim.new(1, 0)
+
+-- Tombol ON
+local btnOn = Instance.new("TextButton")
+btnOn.Size = UDim2.new(0.42, 0, 0, 50)
+btnOn.Position = UDim2.new(0, 10, 0, 130)
+btnOn.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
+btnOn.BorderSizePixel = 0
+btnOn.Text = "🟢 ON"
+btnOn.TextColor3 = Color3.fromRGB(150,150,150)
+btnOn.TextSize = 17
+btnOn.Font = Enum.Font.GothamBold
+btnOn.Parent = frame
+Instance.new("UICorner", btnOn).CornerRadius = UDim.new(0, 10)
+
+-- Tombol OFF
+local btnOff = Instance.new("TextButton")
+btnOff.Size = UDim2.new(0.42, 0, 0, 50)
+btnOff.Position = UDim2.new(0.54, 4, 0, 130)
+btnOff.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+btnOff.BorderSizePixel = 0
+btnOff.Text = "🔴 OFF"
+btnOff.TextColor3 = Color3.new(1,1,1)
+btnOff.TextSize = 17
+btnOff.Font = Enum.Font.GothamBold
+btnOff.Parent = frame
+Instance.new("UICorner", btnOff).CornerRadius = UDim.new(0, 10)
+
+-- Info bawah
+local infoLbl = Instance.new("TextLabel")
+infoLbl.Size = UDim2.new(1, -20, 0, 44)
+infoLbl.Position = UDim2.new(0, 10, 0, 190)
+infoLbl.BackgroundTransparency = 1
+infoLbl.Text = "HP ∞ lock • FF permanen • Touched block\nHealthChanged • Died block • DescendantWatch"
+infoLbl.TextColor3 = Color3.fromRGB(70, 70, 110)
+infoLbl.TextSize = 10
+infoLbl.Font = Enum.Font.Gotham
+infoLbl.TextXAlignment = Enum.TextXAlignment.Center
+infoLbl.Parent = frame
+
+-- ================================================
+-- UPDATE DISPLAY
+-- ================================================
+local function updateDisplay()
+    if godModeActive then
+        statusLbl.Text = "Status: GOD MODE ON ⚡"
+        statusLbl.TextColor3 = Color3.fromRGB(0, 255, 120)
+        indicator.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
+        btnOn.BackgroundColor3 = Color3.fromRGB(30, 200, 70)
+        btnOn.TextColor3 = Color3.new(1,1,1)
+        btnOff.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
+        btnOff.TextColor3 = Color3.fromRGB(150,150,150)
+        mainStroke.Color = Color3.fromRGB(0, 255, 120)
+        methodLbl.TextColor3 = Color3.fromRGB(0, 200, 100)
+        methodLbl.Text = "✅ Kebal tsunami • laser • semua kill"
+    else
+        statusLbl.Text = "Status: OFF"
+        statusLbl.TextColor3 = Color3.fromRGB(255, 80, 80)
+        indicator.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+        btnOn.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
+        btnOn.TextColor3 = Color3.fromRGB(150,150,150)
+        btnOff.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+        btnOff.TextColor3 = Color3.new(1,1,1)
+        mainStroke.Color = Color3.fromRGB(0, 200, 255)
+        methodLbl.TextColor3 = Color3.fromRGB(100, 100, 140)
+        methodLbl.Text = "Kebal tsunami • laser • semua kill"
+    end
+end
+
+-- ================================================
+-- TOMBOL ON / OFF
+-- ================================================
+btnOn.MouseButton1Click:Connect(function()
+    godModeActive = true
+    updateDisplay()
+    applyGodMode(player.Character)
+end)
+
+btnOff.MouseButton1Click:Connect(function()
+    disableGodMode()
+    updateDisplay()
+end)
+
+-- ================================================
+-- HEARTBEAT - JAGA SEMUA TIAP FRAME
+-- ================================================
+RunService.Heartbeat:Connect(function()
+    if not godModeActive then return end
+    local char = player.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+
+    -- Lock HP
+    if hum.Health ~= math.huge or hum.MaxHealth ~= math.huge then
+        hum.MaxHealth = math.huge
+        hum.Health = math.huge
+    end
+
+    -- Lock ForceField
+    if not char:FindFirstChildOfClass("ForceField") then
+        local ff = Instance.new("ForceField")
+        ff.Visible = false
+        ff.Parent = char
+    end
+
+    -- Cegah Humanoid State berubah ke Dead
+    if hum:GetState() == Enum.HumanoidStateType.Dead then
+        hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        hum.MaxHealth = math.huge
+        hum.Health = math.huge
+    end
+end)
+
+-- ================================================
+-- AUTO APPLY SAAT RESPAWN
+-- ================================================
+player.CharacterAdded:Connect(function(char)
+    task.wait(0.15)
+    if godModeActive then
+        applyGodMode(char)
+    end
+end)
+
+updateDisplay()
+print("[GodMode v6] Loaded! Tsunami + laser kebal. By ALFIAN")
